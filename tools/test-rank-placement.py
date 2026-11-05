@@ -9,7 +9,7 @@ import io, os, re, sys
 import lupa
 from control_harness import run_controls
 
-os.chdir(r"e:/dev/gaming/wow-addons/Details_iLvlDisplay")
+os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 SRC = io.open("core.lua", encoding="utf-8").read().replace("\r\n", "\n")
 
 
@@ -27,6 +27,9 @@ def grab(start, end):
 NUMBERS = grab(r"^local function DetailsNumbersRows\(bar\)", r"\n    return detailsShowsRank\nend")
 EMIT = grab(r"^EmitSealedTag = function\(", r"\n    sealedStats\.emitted = sealedStats\.emitted \+ 1\nend")
 RANKED = grab(r"^local function TagRankedRowBody\(", r"\n    sealedStats\.ranked = sealedStats\.ranked \+ 1\nend")
+# Model a WoW numeric secret at the truth-test boundary, which plain Lua cannot.
+RANKED = RANKED.replace("and specIcon then", "and checkedTruth(specIcon) then")
+RANKED = RANKED.replace("if source.specIconID then", "if checkedTruth(source.specIconID) then")
 
 for nm, blob, must in (("DetailsNumbersRows", NUMBERS, "textL_show_number"),
                        ("EmitSealedTag", EMIT, "barRankInfo"),
@@ -39,6 +42,10 @@ HARNESS = u"""
 local SECRETS = {}
 local function isSecretValue(v) return SECRETS[v] == true end
 local function mark(s) SECRETS[s] = true; return s end
+local function checkedTruth(v)
+  if isSecretValue(v) then error("secret icon truth test") end
+  return v
+end
 
 local writes = {}
 local function newFS(n)
@@ -216,6 +223,21 @@ local SEALED2 = mark("Neuling-Kazzak")
 EmitSealedTag(fs9, SEALED2, line9, true)
 R.afterHandover = fs9.text
 
+for _, kind in ipairs({"secret", "missing", "false"}) do
+  local fsSpec = newFS("spec-" .. kind)
+  hookedFontStrings[fsSpec] = true
+  local specLine = {lineText1 = fsSpec, instance_id = 1, actorGUID = "Player-AAA"}
+  local icon = kind == "secret" and mark(987654) or nil
+  if kind == "false" then icon = false end
+  LAST_ERROR = nil
+  Details:UpdateBarApocalypseWow(specLine, {name = SEALED, specIconID = icon}, {}, 100, 50, 8)
+  R["spec_" .. kind] = fsSpec.text
+  R["spec_error_" .. kind] = LAST_ERROR ~= nil
+  fsSpec.text = ""
+  EmitSealedTag(fsSpec, SEALED, specLine, true)
+  R["spec_ticker_" .. kind] = fsSpec.text
+end
+
 R.ourFlag = isOurSetText
 return R
 """
@@ -261,6 +283,14 @@ checks = [
 
 print()
 bad = 0
+for kind in ("secret", "missing", "false"):
+    checks.extend([
+        ("Spec %s wird ohne Wurf als unverfuegbar behandelt" % kind,
+         R["spec_error_" + kind] is False
+         and R["spec_" + kind] == "8. " + TAG + " Littlemaxxis-Blackrock"),
+        ("Ticker erhaelt den Namen bei Spec %s unveraendert" % kind,
+         R["spec_ticker_" + kind] == R["spec_" + kind]),
+    ])
 for n, ok in checks:
     print("  %s  %s" % ("PASS" if ok else "FAIL", n))
     if not ok:
@@ -269,6 +299,9 @@ for n, ok in checks:
 # ---- Positivkontrollen: jede muss den Test umwerfen ----
 print()
 controls = [
+    ("Secret-Icon vor dem Truth-Test nicht mehr abgefangen",
+     chunk.replace("not isSecretValue(specIcon) and checkedTruth(specIcon)", "checkedTruth(specIcon)"),
+     lambda r: r["spec_error_secret"] is False),
     ("Rang aus fester Position statt vom Ende",
      chunk.replace("local rank = n > 0 and select(n, ...) or nil",
                    "local rank = select(3, ...)"),

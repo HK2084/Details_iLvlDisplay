@@ -1467,7 +1467,9 @@ local function TagRankedRowBody(instanceLine, source, ...)
     -- Reproduce Details!' own shortening for a sealed name, or the realm suffix
     -- would appear on rows where Details! had removed it (class_damage.lua:3182
     -- -3193: Ambiguate short when the source carries a spec icon, raw otherwise).
-    if source.specIconID then
+    -- A secret icon is unavailable, so preserve the supplied name.
+    local specIcon = source.specIconID
+    if not isSecretValue(specIcon) and specIcon then
         name = ShortenForDisplay(name)
     end
 

@@ -11,7 +11,7 @@ broken variant to prove the test could have failed.
 import io, os, re, sys
 import lupa
 
-os.chdir(r"e:/dev/gaming/wow-addons/Details_iLvlDisplay")
+os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 SRC = io.open("core.lua", encoding="utf-8").read().replace("\r\n", "\n")
 
 
@@ -187,8 +187,6 @@ return R
 """
 
 chunk = HARNESS.replace("__EMIT__", EMIT).replace("__HOOK__", HOOK_BODY)
-io.open(os.path.join(os.environ.get("TEMP", "."), "sealed_harness.lua"), "w",
-        encoding="utf-8").write(chunk)
 
 L = lupa.LuaRuntime(unpack_returned_tuples=False)
 try:

@@ -47,6 +47,11 @@ def extract(name):
 
 ELEMENT_DATA = extract("ElementDataOf")
 BACKFILL = extract("BackfillIdentity")
+# Lupa has no WoW secret primitives. Instrument nil comparisons so their order
+# is observable even for a numeric secret, including inside the diagnostic mark.
+BACKFILL = re.sub(r"\b(c|sp|class|fClass|spec|fSpec|v) (==|~=) nil",
+                  lambda m: ("not " if m[2] == "~=" else "") + "checkedNil(%s)" % m[1],
+                  BACKFILL)
 for needle, why in [
     ("orderTrusted", "die Ordnungs-Kontrolle"),
     ("_dilvlGUIDBound", "der Provenienz-Merker"),
@@ -67,7 +72,16 @@ assert "bound" in SET_GUID, "SetFrameGUID kennt keine Provenienz"
 HARNESS = u"""
 -- ---------------------------------------------------------------- Umgebung
 local SECRET = setmetatable({}, {__tostring = function() return "(secret)" end})
-local function isSecret(v) return v == SECRET end
+local SPEC_SECRET = setmetatable({}, {__tostring = function() error("secret icon tostring") end})
+local secretTouches = 0
+local function isSecret(v) return v == SECRET or v == SPEC_SECRET end
+local function checkedNil(v)
+    if v == SPEC_SECRET then
+        secretTouches = secretTouches + 1
+        error("secret icon nil comparison")
+    end
+    return v == nil
+end
 local Enum = {DamageMeterType = {DamageDone = 0, Deaths = 9}}
 
 local inCombat = false
@@ -123,7 +137,7 @@ end
 
 -- ---------------------------------------------------------------- Faelle
 -- A row as Blizzard leaves it after a fight: name sealed, no identity, but
--- classFilename/specIconID still readable (both NeverSecret).
+-- Class and spec are readable here unless a case explicitly seals the spec.
 local function Row(index, class, spec, opts)
     opts = opts or {}
     local f = {
@@ -230,6 +244,30 @@ R.reordered      = {run(raid(true))}
 R.noControl      = {run(raid(false, {stripBound = true, stripPlayer = true}))}
 R.playerOnly     = {run(raid(false, {stripBound = true}))}
 R.inCombat       = {run(raid(false), nil, {combat = true})}
+
+for _, kind in ipairs({"source", "frame", "both", "missingSource", "missingFrame"}) do
+    local srcSpec, rowSpec = 62, 62
+    if kind == "source" or kind == "both" then srcSpec = SPEC_SECRET end
+    if kind == "frame" or kind == "both" then rowSpec = SPEC_SECRET end
+    if kind == "missingSource" then srcSpec = nil end
+    if kind == "missingFrame" then rowSpec = nil end
+    local frames = {Row(1, "HUNTER", 11, {boundGuid = PLAYER}),
+                    Row(2, "MAGE", rowSpec),
+                    Row(3, "PRIEST", SPEC_SECRET,
+                        {elementData = {sourceGUID = "GD", specIconID = SPEC_SECRET}})}
+    local sources = {Source(PLAYER, "HUNTER", 11), Source("GM", "MAGE", srcSpec),
+                     Source("GD", "PRIEST", 258)}
+    local before = secretTouches
+    R["spec_" .. kind] = {run(frames, sources), frames[2]._dilvlClassSig,
+                          secretTouches - before}
+end
+-- A sealed peer must not make the readable mage look unique in a partial group.
+do
+    local frames = {Row(1, "HUNTER", 11, {boundGuid = PLAYER}), Row(2, "MAGE", 62),
+                    Row(4, "PRIEST", SPEC_SECRET, {elementData = {sourceGUID = "GD"}})}
+    R.mixedSpecs = {run(frames, {Source(PLAYER, "HUNTER", 11), Source("Y", "MAGE", 62),
+        Source("X", "MAGE", SPEC_SECRET), Source("GD", "PRIEST", 258)})}
+end
 
 -- Unknown types must decline inference, while frame-bound identities survive.
 for _, kind in ipairs({"missing", "throw", "nil", "secret", "deaths",
@@ -457,6 +495,16 @@ checks = [
 
 print()
 bad = 0
+for kind in ("source", "frame", "both", "missingSource", "missingFrame"):
+    checks.append(("Spec %s blockiert Inferenz und erhaelt direkte Identitaet" % kind,
+                   guids("spec_" + kind) == "Player-Quinroth,-,GD"))
+    checks.append(("Spec %s erreicht keinen unbewachten nil-Vergleich" % kind,
+                   R["spec_" + kind][3] == 0))
+checks.extend([
+    ("geheimes Frame-Icon wird sicher als S diagnostiziert", R["spec_frame"][2] == "...S"),
+    ("geheimer Peer erzeugt keine falsche Eindeutigkeit",
+     guids("mixedSpecs") == "Player-Quinroth,-,GD"),
+])
 for kind in ("missing", "throw", "nil", "secret", "deaths", "noEnum",
              "noTypeEnum", "noDeathsEnum"):
     checks.append(("Fenstertyp %s sperrt nur Inferenz" % kind,
@@ -467,6 +515,26 @@ for n, ok in checks:
 
 print()
 controls = [
+    ("nil-Vergleiche wieder vor den Source-Secret-Guard gezogen",
+     chunk.replace("not isSecret(c) and not isSecret(sp) and not checkedNil(c) and not checkedNil(sp)",
+                   "not checkedNil(c) and not checkedNil(sp) and not isSecret(c) and not isSecret(sp)"),
+     lambda r: r["spec_source"][3] == 0),
+    ("nil-Vergleiche wieder vor den Frame-Secret-Guard gezogen",
+     chunk.replace("if isSecret(class) or isSecret(fClass)\n"
+                   "                            or isSecret(spec) or isSecret(fSpec)\n"
+                   "                            or checkedNil(class) or checkedNil(fClass) or checkedNil(spec) or checkedNil(fSpec) then",
+                   "if checkedNil(class) or checkedNil(fClass) or checkedNil(spec) or checkedNil(fSpec)\n"
+                   "                            or isSecret(class) or isSecret(fClass)\n"
+                   "                            or isSecret(spec) or isSecret(fSpec) then"),
+     lambda r: r["spec_frame"][3] == 0),
+    ("Diagnose prueft nil wieder vor Secret",
+     chunk.replace('if isSecret(v) then return "S" end\n                                if checkedNil(v) then return "-" end',
+                   'if checkedNil(v) then return "-" end\n                                if isSecret(v) then return "S" end'),
+     lambda r: r["spec_frame"][3] == 0),
+    ("unvollstaendige Spec-Gruppen wieder zugelassen",
+     re.sub(r'                    else\n                        -- An unreadable peer.*?                        return\n',
+            '', chunk, count=1, flags=re.S),
+     lambda r: r["mixedSpecs"][1] == "Player-Quinroth,-,GD"),
     ("unbekannte Fenstertypen wieder zugelassen",
      re.sub(r'            if type\(sw.GetDamageMeterType\).*?or wtype == Enum.DamageMeterType.Deaths then return end',
             '', chunk, count=1, flags=re.S),

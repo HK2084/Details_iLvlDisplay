@@ -1466,7 +1466,7 @@ local function BackfillIdentity()
             for i, s in ipairs(sources) do
                 if s and not isSecret(s) then
                     local c, sp = s.classFilename, s.specIconID
-                    if c ~= nil and sp ~= nil and not isSecret(c) and not isSecret(sp) then
+                    if not isSecret(c) and not isSecret(sp) and c ~= nil and sp ~= nil then
                         local key = tostring(c) .. "\0" .. tostring(sp)
                         srcKey[i] = key
                         local g = groups[key]
@@ -1478,7 +1478,15 @@ local function BackfillIdentity()
                         else
                             g.blind = true
                         end
+                    else
+                        -- An unreadable peer could belong to any spec group.
+                        -- Never infer uniqueness from a partial source census.
+                        bfWhy.classSecret = bfWhy.classSecret + #pending
+                        return
                     end
+                else
+                    bfWhy.classSecret = bfWhy.classSecret + #pending
+                    return
                 end
             end
 
@@ -1520,9 +1528,9 @@ local function BackfillIdentity()
                         -- before anything else is considered.
                         local class, fClass = src.classFilename, frame.classFilename
                         local spec, fSpec = src.specIconID, frame.specIconID
-                        if class == nil or fClass == nil or spec == nil or fSpec == nil
-                            or isSecret(class) or isSecret(fClass)
-                            or isSecret(spec) or isSecret(fSpec) then
+                        if isSecret(class) or isSecret(fClass)
+                            or isSecret(spec) or isSecret(fSpec)
+                            or class == nil or fClass == nil or spec == nil or fSpec == nil then
                             why = "classSecret"
                             -- WHICH of the four, on the row itself. The counter
                             -- lumps all four together, and the four have opposite
@@ -1536,8 +1544,8 @@ local function BackfillIdentity()
                             -- Init. Order: src.class / frame.class / src.spec /
                             -- frame.spec, "." plain, "S" secret, "-" absent.
                             local function mark(v)
-                                if v == nil then return "-" end
                                 if isSecret(v) then return "S" end
+                                if v == nil then return "-" end
                                 return "."
                             end
                             frame._dilvlClassSig = mark(class) .. mark(fClass)
