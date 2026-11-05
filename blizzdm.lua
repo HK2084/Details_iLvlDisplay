@@ -2653,6 +2653,19 @@ end
 -- Why: dev-docs/CODE_NOTES.md#securetest
 ---------------------------------------------------------------
 local secureTestFlipDone = false
+local function IsBounceRestricted()
+    if not (C_RestrictedActions and C_RestrictedActions.IsAddOnRestrictionActive
+        and Enum and Enum.AddOnRestrictionType) then return false end
+    for _, key in ipairs({"ChallengeMode", "PvPMatch"}) do
+        local restriction = Enum.AddOnRestrictionType[key]
+        if restriction then
+            local okR, act = pcall(C_RestrictedActions.IsAddOnRestrictionActive, restriction)
+            if okR and not isSecret(act) and act == true then return true end
+        end
+    end
+    return false
+end
+
 local autoFlipDead = false    -- shared session kill switch for both bounce paths
 local autoFlipRestoreWarned = false
 
@@ -2770,15 +2783,9 @@ function Details_iLvlDisplay_BlizzDMSecureTest(mode, arg)
             P("refused: in combat.")
             return
         end
-        if C_RestrictedActions and C_RestrictedActions.IsAddOnRestrictionActive
-            and Enum and Enum.AddOnRestrictionType
-            and Enum.AddOnRestrictionType.ChallengeMode then
-            local okR, act = pcall(C_RestrictedActions.IsAddOnRestrictionActive,
-                Enum.AddOnRestrictionType.ChallengeMode)
-            if okR and act == true then
-                P("refused: active keystone. Between trash packs the restriction flickers - run this after a raid, ideally solo.")
-                return
-            end
+        if IsBounceRestricted() then
+            P("refused: active keystone or PvP match.")
+            return
         end
         if not (DamageMeter and DamageMeter.IsShown and DamageMeter:IsShown()) then
             P("refused: Blizzard meter is not shown.")
@@ -2888,13 +2895,7 @@ local function TryAutoFlip()
     if db.blizzDM == nil and Details then return end
     if blizzDMState.disabled then return end
     if IsGroupInCombat() then return end
-    if C_RestrictedActions and C_RestrictedActions.IsAddOnRestrictionActive
-        and Enum and Enum.AddOnRestrictionType
-        and Enum.AddOnRestrictionType.ChallengeMode then
-        local okR, act = pcall(C_RestrictedActions.IsAddOnRestrictionActive,
-            Enum.AddOnRestrictionType.ChallengeMode)
-        if okR and act == true then return end
-    end
+    if IsBounceRestricted() then return end
     if not (DamageMeter and DamageMeter.IsShown and DamageMeter:IsShown()) then return end
     if not (GetCVar and SetCVar) then return end
     if GetCVar("damageMeterEnabled") ~= "1" then return end

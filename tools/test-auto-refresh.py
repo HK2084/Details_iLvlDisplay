@@ -28,9 +28,10 @@ BLOCK = m.group(0)
 recovery = re.search(r"^local autoFlipDead = false.*?^end$", SRC, re.M | re.S)
 manual = re.search(r"^function Details_iLvlDisplay_BlizzDMSecureTest\(mode, arg\).*?^end$",
                    SRC, re.M | re.S)
-if not recovery or not manual:
-    sys.exit("Recovery oder manueller Bounce nicht gefunden")
-BLOCK = recovery.group(0) + "\nlocal secureTestFlipDone = false\n" + manual.group(0) + "\n" + BLOCK
+restriction = re.search(r"^local function IsBounceRestricted\(\).*?^end$", SRC, re.M | re.S)
+if not recovery or not manual or not restriction:
+    sys.exit("Recovery, Restriction-Gate oder manueller Bounce nicht gefunden")
+BLOCK = restriction.group(0) + "\n" + recovery.group(0) + "\nlocal secureTestFlipDone = false\n" + manual.group(0) + "\n" + BLOCK
 for needle, why in [
     ("autoFlipArmed = false", "der Einmal-Riegel"),
     ("autoFlipDead = true", "der Sitzungs-Kill-Switch"),
@@ -53,10 +54,11 @@ COMBAT = false
 local function IsGroupInCombat() return COMBAT end
 
 KEYSTONE = false
+PVP = false
 C_RestrictedActions = {IsAddOnRestrictionActive = function(t)
-    return t == 2 and KEYSTONE or false
+    return (t == 2 and KEYSTONE) or (t == 3 and PVP) or false
 end}
-Enum = {AddOnRestrictionType = {Combat = 0, ChallengeMode = 2}}
+Enum = {AddOnRestrictionType = {Combat = 0, ChallengeMode = 2, PvPMatch = 3}}
 
 DB = {enabled = true, blizzDM = true, blizzAutoRefresh = true}
 local API = {GetDb = function() return DB end}
@@ -113,6 +115,7 @@ local function reset(opts)
     opts = opts or {}
     COMBAT = opts.combat or false
     KEYSTONE = opts.keystone or false
+    PVP = opts.pvp or false
     SHOWN = opts.shown ~= false
     CVAR = "1"
     CVAR_LOG = {}
@@ -157,6 +160,29 @@ reset({combat = true});   TryAutoFlip(); R.gateCombat = #CVAR_LOG
 reset({keystone = true}); TryAutoFlip(); R.gateKeystone = #CVAR_LOG
 reset({toggle = false});  TryAutoFlip(); R.gateToggle = #CVAR_LOG
 reset({shown = false});   TryAutoFlip(); R.gateHidden = #CVAR_LOG
+
+for _, mode in ipairs({"auto", "manual"}) do
+    local function gateCase(opts)
+        reset(opts)
+        secureTestFlipDone = false
+        if mode == "manual" then
+            Details_iLvlDisplay_BlizzDMSecureTest("cvarflip", "confirm")
+        else
+            TryAutoFlip()
+        end
+        return #CVAR_LOG
+    end
+    R[mode .. "KeystoneGate"] = gateCase({keystone = true}) == 0
+    R[mode .. "PvPGate"] = gateCase({pvp = true}) == 0
+    Enum.AddOnRestrictionType.ChallengeMode = nil
+    R[mode .. "PvPWithoutKeystoneEnum"] = gateCase({pvp = true}) == 0
+    Enum.AddOnRestrictionType.ChallengeMode = 2
+    Enum.AddOnRestrictionType.PvPMatch = nil
+    R[mode .. "KeystoneWithoutPvPEnum"] = gateCase({keystone = true}) == 0
+    R[mode .. "MissingPvPEnum"] = gateCase({pvp = true}) == 2
+    Enum.AddOnRestrictionType.PvPMatch = 3
+    R[mode .. "NoRestriction"] = gateCase({}) == 2
+end
 
 -- 5b) Verify-Fenster: der naechste Pull laeuft schon, wenn der 0.5s-Zensus
 -- feuert. Zeilen sind dann bauartbedingt wieder versiegelt -- das darf einen
@@ -245,6 +271,14 @@ checks = [
     ("Keystone-Sperre haelt", R["gateKeystone"] == 0),
     ("Nutzer-Schalter haelt", R["gateToggle"] == 0),
     ("verstecktes Meter: kein Flip", R["gateHidden"] == 0),
+    *[(mode + ": " + label, R[mode + key] is True)
+      for mode in ("auto", "manual")
+      for key, label in (("KeystoneGate", "ChallengeMode sperrt den Bounce"),
+                         ("PvPGate", "PvPMatch sperrt den Bounce"),
+                         ("PvPWithoutKeystoneEnum", "PvP-Sperre ohne ChallengeMode-Enum"),
+                         ("KeystoneWithoutPvPEnum", "Keystone-Sperre ohne PvPMatch-Enum"),
+                         ("MissingPvPEnum", "fehlender PvP-Enum bleibt kompatibel"),
+                         ("NoRestriction", "ohne Restriktion wird gebounct"))],
     ("Zensus mitten im naechsten Pull toetet das Feature nicht",
      R["verifyInCombatDead"] is False),
     ("wirkungsloser Flip toetet das Feature fuer die Sitzung",
@@ -285,8 +319,11 @@ controls = [
      chunk.replace('autoFlipDead = true\n                blizzDMState.autoFlipDead = format', 'blizzDMState.autoFlipDead = format'),
      lambda r: r["deadAfter"] is True),
     ("Keystone-Sperre entfernt",
-     chunk.replace("if okR and act == true then return end", ""),
+     chunk.replace('{"ChallengeMode", "PvPMatch"}', '{"PvPMatch"}'),
      lambda r: r["gateKeystone"] == 0),
+    ("PvP-Sperre entfernt",
+     chunk.replace('{"ChallengeMode", "PvPMatch"}', '{"ChallengeMode"}'),
+     lambda r: r["autoPvPGate"] and r["manualPvPGate"]),
     ("Zensus-Bedingung entfernt (Flip auch ohne versiegelte Zeilen)",
      chunk.replace("if sealedRows == 0 then return end", ""),
      lambda r: r["noSealed"] == 0),
