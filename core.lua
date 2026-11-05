@@ -3361,6 +3361,11 @@ local function PrintDebugReport()
                         state.resetCount, tostring(state.lastResetReason or "?")))
                 end
             end
+            if Details_iLvlDisplay_BlizzDMAutoFlipState then
+                local auto = Details_iLvlDisplay_BlizzDMAutoFlipState()
+                print(string.format("    autoFlips: %d   autoFlipDead: %s",
+                    auto.flips, tostring(auto.dead)))
+            end
             if type(ci) == "table" then
                 -- GUID is split by trust: "api" came from Blizzard's own
                 -- combatSource and may carry a name on screen; the remainder is

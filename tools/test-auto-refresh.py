@@ -19,6 +19,12 @@ from control_harness import run_controls
 
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 SRC = io.open("blizzdm.lua", encoding="utf-8").read().replace("\r\n", "\n")
+CORE = io.open("core.lua", encoding="utf-8").read().replace("\r\n", "\n")
+debug = re.search(r"^            if Details_iLvlDisplay_BlizzDMAutoFlipState then\n.*?^            end$",
+                  CORE, re.M | re.S)
+if not debug:
+    sys.exit("AutoFlip-Diagnose in /dilvl debug nicht gefunden")
+DEBUG = debug.group(0)
 
 m = re.search(r"^local autoFlipArmed = true.*?^Details_iLvlDisplay_BlizzDMTryAutoFlip = TryAutoFlip$",
               SRC, re.M | re.S)
@@ -110,6 +116,12 @@ local function ScheduleRefresh() end
 
 __BLOCK__
 
+local function captureDebug()
+    MESSAGES = {}
+__DEBUG__
+    return table.concat(MESSAGES, "\\n")
+end
+
 local R = {}
 local function runTimers()
     local t = TIMERS
@@ -141,6 +153,8 @@ TryAutoFlip()
 runTimers()
 R.flips1 = table.concat(CVAR_LOG, ",")
 R.armedAfter = Details_iLvlDisplay_BlizzDMAutoFlipState().armed
+R.debugActive = captureDebug() == string.format("    autoFlips: %d   autoFlipDead: false",
+    Details_iLvlDisplay_BlizzDMAutoFlipState().flips)
 
 -- 2) Zweiter Versuch im selben Kampf: nichts
 TryAutoFlip()
@@ -209,6 +223,12 @@ reset({effective = false})
 TryAutoFlip()
 runTimers()
 R.deadAfter = Details_iLvlDisplay_BlizzDMAutoFlipState().dead
+R.debugDead = captureDebug() == string.format("    autoFlips: %d   autoFlipDead: true",
+    Details_iLvlDisplay_BlizzDMAutoFlipState().flips)
+local savedState = Details_iLvlDisplay_BlizzDMAutoFlipState
+Details_iLvlDisplay_BlizzDMAutoFlipState = nil
+R.debugAbsent = captureDebug() == ""
+Details_iLvlDisplay_BlizzDMAutoFlipState = savedState
 Details_iLvlDisplay_BlizzDMArmAutoFlip()
 reset({effective = true})
 TryAutoFlip()
@@ -278,7 +298,7 @@ R.currentTimer = table.concat(CVAR_LOG, ",") == "0,1"
 return R
 """
 
-chunk = HARNESS.replace("__BLOCK__", BLOCK)
+chunk = HARNESS.replace("__BLOCK__", BLOCK).replace("__DEBUG__", DEBUG)
 R = lupa.LuaRuntime(unpack_returned_tuples=False).execute(chunk)
 
 checks = [
@@ -321,6 +341,10 @@ checks = [
      R["staleTimer"] is True),
     ("Timer der aktuellen Generation fuehrt den Bounce aus",
      R["currentTimer"] is True),
+    ("Debug zeigt Flip-Zaehler und offenen Kill-Switch aus AutoFlipState",
+     R["debugActive"] is True),
+    ("Debug zeigt den geschlossenen Kill-Switch", R["debugDead"] is True),
+    ("Debug vertragt ein fehlendes AutoFlip-Modul", R["debugAbsent"] is True),
 ]
 
 print()
@@ -331,6 +355,9 @@ for n, ok in checks:
 
 print()
 controls = [
+    ("AutoFlip-Diagnose entfernt",
+     chunk.replace(DEBUG, ""),
+     lambda r: r["debugActive"] and r["debugDead"]),
     ("Timer-Generationspruefung entfernt",
      chunk.replace("if generation ~= autoFlipGeneration then return end", ""),
      lambda r: r["staleTimer"]),
