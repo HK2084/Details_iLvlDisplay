@@ -1198,10 +1198,10 @@ local ScheduleRefresh, StartPostCombatRefresh
 --
 -- The index alone is NOT proof: the list can be reordered between a frame's
 -- last Init and now, and trusting it blindly would hand one player's identity
--- to another player's row. Every match is confirmed against the two fields
--- Blizzard marks NeverSecret and Init copied from that same source:
--- classFilename and specIconID (DamageMeterDocumentation.lua:202-203). The
--- damage total carries no annotation at all and is only ever a bonus check.
+-- to another player's row. Every inferred match needs readable classFilename
+-- and specIconID copied by Init. PTR 12.1.7 keeps classFilename NeverSecret but
+-- marks specIconID SecretValue (DamageMeterDocumentation.lua:202-203).
+-- The damage total carries no annotation and is only ever a bonus check.
 --
 -- Out of combat only: GetCombatSessionFromType is SecretWhenInCombat (:39-41).
 -- Why: dev-docs/CODE_NOTES.md#identity-backfill
@@ -1449,15 +1449,9 @@ local function BackfillIdentity()
             bfCtrl.windows = bfCtrl.windows + 1
             if orderTrusted then bfCtrl.trusted = bfCtrl.trusted + 1 end
 
-            -- Group the sources by the two fields Blizzard marks NeverSecret
-            -- (DamageMeterDocumentation.lua:202-203). They stay readable exactly
-            -- when everything else does not — the damage totals we used to confirm
-            -- with stay secret once recorded in restricted combat. An earlier
-            -- version of this comment called that "measured"; it was not — the
-            -- totalSecret counter conflated fresh session reads with the always-
-            -- sealed frame side and with nils, so it proved nothing. The claim
-            -- now rests on the docs (totalAmount carries no annotation, so it
-            -- inherits call secrecy) and on every post-kill dump since.
+            -- Group only readable class/spec pairs. PTR 12.1.7 marks specIconID
+            -- SecretValue (DamageMeterDocumentation.lua:203); classFilename
+            -- remains NeverSecret (:202). An unreadable peer blocks inference.
             --
             -- n counts ALL members of a group, guids only the ones we can name.
             -- Both are needed: n decides uniqueness, guids decide elimination, and
@@ -1532,17 +1526,10 @@ local function BackfillIdentity()
                             or isSecret(spec) or isSecret(fSpec)
                             or class == nil or fClass == nil or spec == nil or fSpec == nil then
                             why = "classSecret"
-                            -- WHICH of the four, on the row itself. The counter
-                            -- lumps all four together, and the four have opposite
-                            -- meanings: both class fields are documented
-                            -- NeverSecret and non-nilable
-                            -- (DamageMeterDocumentation.lua:202-203), so if the
-                            -- FRAME side reads secret then NeverSecret does not
-                            -- survive onto a frame filled during combat and this
-                            -- whole comparison is dead code on sealed rows. If it
-                            -- reads nil the frame never went through a source
-                            -- Init. Order: src.class / frame.class / src.spec /
-                            -- frame.spec, "." plain, "S" secret, "-" absent.
+                            -- Order is src.class / frame.class / src.spec / frame.spec.
+                            -- PTR 12.1.7 marks specIconID SecretValue; only classFilename
+                            -- remains NeverSecret (DamageMeterDocumentation.lua:202-203).
+                            -- "." plain, "S" secret, "-" absent.
                             local function mark(v)
                                 if isSecret(v) then return "S" end
                                 if v == nil then return "-" end

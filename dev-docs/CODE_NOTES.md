@@ -538,10 +538,17 @@ direkt auf den Eintrag der Zeile in dieser Liste: `BuildDataProvider` stempelt
 **Der Index allein ist KEIN Beweis.** Die Liste kann zwischen dem letzten `Init`
 eines Frames und jetzt umsortiert worden sein, und ihm blind zu vertrauen würde
 die Identität eines Spielers der Zeile eines anderen zuteilen — genau das
-Versagen, das dieses Addon nicht produziert. Deshalb wird jede Übereinstimmung
-gegen die zwei Felder bestätigt, die Blizzard als `NeverSecret` markiert und die
-`Init` aus derselben Quelle kopiert hat: `classFilename` und `specIconID`
-(`DamageMeterDocumentation.lua:202-203`). Die Schadenssumme gehört **nicht**
+Versagen, das dieses Addon nicht produziert. Deshalb braucht jede abgeleitete
+Zuordnung lesbare Werte für `classFilename` und `specIconID`, die `Init` aus
+derselben Quelle kopiert hat. Auf PTR 12.1.7 bleibt `classFilename` `NeverSecret`,
+während `specIconID` jetzt `SecretValue` trägt (`origin/ptr`,
+`DamageMeterDocumentation.lua:202-203`, ebenso im Spell-Unit-Detail bei `:242`).
+Ein geheimes oder fehlendes Class/Spec-Quellenfeld sperrt die Inferenz im
+betroffenen Fenster. Die Quelle zu überspringen könnte einen anderen Spieler
+fälschlich zum einzigen Mitglied seiner Gruppe machen. Direkt am Frame
+gebundene Identitäten bleiben erhalten.
+
+Die Schadenssumme gehört **nicht**
 dazu — sie trägt überhaupt keine Annotation, genau wie `sourceGUID` (`:199`,
 `:204`), ist auf einer versiegelten Zeile also unlesbar und dient nur als
 Zusatzbestätigung, wenn sie zufällig verfügbar ist.
