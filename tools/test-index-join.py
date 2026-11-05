@@ -68,6 +68,7 @@ HARNESS = u"""
 -- ---------------------------------------------------------------- Umgebung
 local SECRET = setmetatable({}, {__tostring = function() return "(secret)" end})
 local function isSecret(v) return v == SECRET end
+local Enum = {DamageMeterType = {DamageDone = 0, Deaths = 9}}
 
 local inCombat = false
 local function IsGroupInCombat() return inCombat end
@@ -116,6 +117,7 @@ local function MakeWindow(frames, sources, throwAt, sticky)
             return {combatSources = SOURCES}
         end,
         IsEditing = function(self) return false end,
+        GetDamageMeterType = function(self) return 0 end,
     }
 end
 
@@ -165,7 +167,22 @@ local function run(frames, sources, opts)
     bfCtrl.ok, bfCtrl.bad, bfCtrl.classBad, bfCtrl.classOk = 0, 0, 0, 0
     bfCtrl.windows, bfCtrl.trusted = 0, 0
     WINDOW = MakeWindow(frames, sources, opts.throwAt, opts.sticky)
+    if opts.windowType == "missing" then WINDOW.GetDamageMeterType = nil
+    elseif opts.windowType == "throw" then
+        WINDOW.GetDamageMeterType = function() error("type unavailable") end
+    elseif opts.windowType then
+        WINDOW.GetDamageMeterType = function()
+            if opts.windowType == "secret" then return SECRET end
+            if opts.windowType == "deaths" then return 9 end
+            return nil
+        end
+    end
+    local savedEnum = Enum
+    if opts.noEnum then Enum = nil
+    elseif opts.noTypeEnum then Enum = {}
+    elseif opts.noDeathsEnum then Enum = {DamageMeterType = {}} end
     BackfillIdentity()
+    Enum = savedEnum
     inCombat = false
     local out = {}
     for i, f in ipairs(frames) do out[i] = f._dilvlGUID or "-" end
@@ -213,6 +230,18 @@ R.reordered      = {run(raid(true))}
 R.noControl      = {run(raid(false, {stripBound = true, stripPlayer = true}))}
 R.playerOnly     = {run(raid(false, {stripBound = true}))}
 R.inCombat       = {run(raid(false), nil, {combat = true})}
+
+-- Unknown types must decline inference, while frame-bound identities survive.
+for _, kind in ipairs({"missing", "throw", "nil", "secret", "deaths",
+                       "noEnum", "noTypeEnum", "noDeathsEnum"}) do
+    local opts = {windowType = kind}
+    if kind:sub(1, 2) == "no" then opts = {[kind] = true} end
+    local frames = {Row(1, "HUNTER", 11, {isLocalPlayer = true}),
+                    Row(2, "MAGE", 62),
+                    Row(3, "PRIEST", 258, {elementData = {sourceGUID = "GD"}})}
+    R["type_" .. kind] = {run(frames, {Source(PLAYER, "HUNTER", 11),
+        Source("GM", "MAGE", 62), Source("GD", "PRIEST", 258)}, opts)}
+end
 
 -- THE ONE THIS SUITE EXISTS FOR. Two mages of the same spec change places in
 -- the list; the local player at the top does not move. No witness moves, and the
@@ -428,12 +457,20 @@ checks = [
 
 print()
 bad = 0
+for kind in ("missing", "throw", "nil", "secret", "deaths", "noEnum",
+             "noTypeEnum", "noDeathsEnum"):
+    checks.append(("Fenstertyp %s sperrt nur Inferenz" % kind,
+                   guids("type_" + kind) == "-,-,GD"))
 for n, ok in checks:
     print("  %s  %s" % ("PASS" if ok else "FAIL", n))
     bad += 0 if ok else 1
 
 print()
 controls = [
+    ("unbekannte Fenstertypen wieder zugelassen",
+     re.sub(r'            if type\(sw.GetDamageMeterType\).*?or wtype == Enum.DamageMeterType.Deaths then return end',
+            '', chunk, count=1, flags=re.S),
+     lambda r: r["type_missing"][1] == "-,-,GD"),
     ("Gruppen-Fixierung entfernt (Lizenz allein entscheidet wieder)",
      chunk.replace(
          "and grp and key\n                            and (grp.n - (pinnedInKey[key] or 0)) == 1 then",

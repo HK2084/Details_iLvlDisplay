@@ -1315,14 +1315,13 @@ local function BackfillIdentity()
             -- already ran and is binding-based, so it stays correct here; only
             -- the by-index inference is unsound. (Deep analysis 21.08.2026,
             -- finding #1; Enum.DamageMeterType.Deaths = 9.)
-            if sw.GetDamageMeterType then
-                local okT, wtype = pcall(sw.GetDamageMeterType, sw)
-                if okT and wtype ~= nil and not isSecret(wtype)
-                    and Enum and Enum.DamageMeterType
-                    and wtype == Enum.DamageMeterType.Deaths then
-                    return
-                end
-            end
+            -- Unknown window types cannot prove the one-row-per-player premise.
+            if type(sw.GetDamageMeterType) ~= "function"
+                or not (Enum and Enum.DamageMeterType
+                    and Enum.DamageMeterType.Deaths ~= nil) then return end
+            local okT, wtype = pcall(sw.GetDamageMeterType, sw)
+            if not okT or isSecret(wtype) or wtype == nil
+                or wtype == Enum.DamageMeterType.Deaths then return end
 
             local okSession, session = pcall(sw.GetCombatSession, sw)
             if not okSession or not session then
