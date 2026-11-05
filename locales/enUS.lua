@@ -22,6 +22,7 @@ ns.L = L
 ---------------------------------------------------------------
 L["Details! iLvl Display"]      = "Details! iLvl Display"
 L["Open Settings"]              = "Open Settings"
+L["METER_RESTORE_FAILED"]       = "Blizzard's Damage Meter could not be re-enabled after two attempts. Automatic refresh is disabled for this session. Re-enable the Damage Meter in Settings or use /reload."
 
 ---------------------------------------------------------------
 -- Tabs

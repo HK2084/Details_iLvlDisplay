@@ -48,6 +48,7 @@ if not DamageMeter then return end
 
 local API = Details_iLvlDisplayAPI
 if not API then return end
+local _, ns = ...
 
 ---------------------------------------------------------------
 -- Secret value guards — read from the shared defense layer in
@@ -2652,6 +2653,27 @@ end
 -- Why: dev-docs/CODE_NOTES.md#securetest
 ---------------------------------------------------------------
 local secureTestFlipDone = false
+local autoFlipDead = false    -- shared session kill switch for both bounce paths
+local autoFlipRestoreWarned = false
+
+local function RestoreDamageMeter()
+    -- Retry only the enabling half. A successful call can still leave the CVar
+    -- off, so read it back before accepting recovery.
+    for attempt = 1, 2 do
+        local ok = pcall(SetCVar, "damageMeterEnabled", "1")
+        local okRead, enabled = pcall(GetCVar, "damageMeterEnabled")
+        if ok and okRead and not isSecret(enabled) and enabled == "1" then
+            return true
+        end
+    end
+    autoFlipDead = true
+    blizzDMState.autoFlipDead = "could not re-enable damage meter"
+    if not autoFlipRestoreWarned then
+        autoFlipRestoreWarned = true
+        print("|cFFFF4040Details! iLvl Display:|r " .. ns.L["METER_RESTORE_FAILED"])
+    end
+    return false, "could not re-enable damage meter"
+end
 
 local function SecureTestCensus()
     local rows, sealedRows, sealedGuids = 0, 0, 0
@@ -2789,11 +2811,12 @@ function Details_iLvlDisplay_BlizzDMSecureTest(mode, arg)
         P(string.format("E1 executing. sessions=%d sealed=%d", sessBefore, sealedRows))
 
         local ok0, err0 = pcall(SetCVar, "damageMeterEnabled", "0")
+        local ok1, err1 = RestoreDamageMeter()
         P(string.format("SetCVar 0: %s   meter shown: %s",
             ok0 and "ok" or ("THROW " .. tostring(err0)), tostring(DamageMeter:IsShown())))
-        local ok1, err1 = pcall(SetCVar, "damageMeterEnabled", "1")
         P(string.format("SetCVar 1: %s   meter shown: %s",
             ok1 and "ok" or ("THROW " .. tostring(err1)), tostring(DamageMeter:IsShown())))
+        if not ok1 then return end
 
         local function report(when)
             local r2, s2 = SecureTestCensus()
@@ -2845,7 +2868,6 @@ end
 -- Why: dev-docs/CODE_NOTES.md#auto-backfill
 ---------------------------------------------------------------
 local autoFlipArmed = true    -- re-armed at combat start (StripAllTags)
-local autoFlipDead = false    -- session kill switch: bounce stopped helping
 
 function Details_iLvlDisplay_BlizzDMArmAutoFlip()
     autoFlipArmed = true
@@ -2889,7 +2911,8 @@ local function TryAutoFlip()
     trace(format("AutoFlip: %d sealed rows after the documented paths, bouncing cvar", sealedRows))
 
     local ok0 = pcall(SetCVar, "damageMeterEnabled", "0")
-    local ok1 = pcall(SetCVar, "damageMeterEnabled", "1")
+    local ok1 = RestoreDamageMeter()
+    if not ok1 then return end
     if not (ok0 and ok1) then
         -- The cvar write itself failed: unknown territory, stop for the session.
         autoFlipDead = true

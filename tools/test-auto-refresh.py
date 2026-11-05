@@ -25,6 +25,12 @@ m = re.search(r"^local autoFlipArmed = true.*?^Details_iLvlDisplay_BlizzDMTryAut
 if not m:
     sys.exit("AutoFlip-Block nicht gefunden")
 BLOCK = m.group(0)
+recovery = re.search(r"^local autoFlipDead = false.*?^end$", SRC, re.M | re.S)
+manual = re.search(r"^function Details_iLvlDisplay_BlizzDMSecureTest\(mode, arg\).*?^end$",
+                   SRC, re.M | re.S)
+if not recovery or not manual:
+    sys.exit("Recovery oder manueller Bounce nicht gefunden")
+BLOCK = recovery.group(0) + "\nlocal secureTestFlipDone = false\n" + manual.group(0) + "\n" + BLOCK
 for needle, why in [
     ("autoFlipArmed = false", "der Einmal-Riegel"),
     ("autoFlipDead = true", "der Sitzungs-Kill-Switch"),
@@ -39,6 +45,9 @@ local SECRET = setmetatable({}, {})
 local function isSecret(v) return v == SECRET end
 local function format(...) return string.format(...) end
 local function trace() end
+local ns = {L = {METER_RESTORE_FAILED = "restore failed"}}
+MESSAGES = {}
+local function print(s) MESSAGES[#MESSAGES + 1] = s end
 
 COMBAT = false
 local function IsGroupInCombat() return COMBAT end
@@ -63,11 +72,18 @@ CVAR = "1"
 CVAR_LOG = {}
 function GetCVar(name) return CVAR end
 function SetCVar(name, v)
-    CVAR = v
     CVAR_LOG[#CVAR_LOG + 1] = v
+    if v == "1" and ENABLE_FAILURES > 0 then
+        ENABLE_FAILURES = ENABLE_FAILURES - 1
+        if IGNORE_ENABLE then return end
+        error("enable blocked")
+    end
+    CVAR = v
     if THROW_ON_SET then error("blocked") end
 end
 THROW_ON_SET = false
+ENABLE_FAILURES = 0
+IGNORE_ENABLE = false
 
 -- Zensus: wie viele versiegelte Zeilen. Vom Test gesteuert; sinkt nach einem
 -- Flip nur, wenn EFFECTIVE wahr ist -- so wird der Kill-Switch pruefbar.
@@ -163,6 +179,52 @@ reset({effective = true})
 TryAutoFlip()
 R.deadStays = #CVAR_LOG
 
+-- Jeder Fall startet eine eigene Sitzung. Beide echten Einstiegspunkte muessen
+-- genau die einschaltende Haelfte wiederholen, auch bei still ignoriertem Set.
+local function recoveryCase(manual, failures, ignored)
+    autoFlipDead = false
+    autoFlipRestoreWarned = false
+    secureTestFlipDone = false
+    reset({})
+    MESSAGES = {}
+    ENABLE_FAILURES = failures
+    IGNORE_ENABLE = ignored
+    if manual then
+        Details_iLvlDisplay_BlizzDMSecureTest("cvarflip", "confirm")
+    else
+        TryAutoFlip()
+    end
+    local warnings = 0
+    for _, s in ipairs(MESSAGES) do
+        if s:find("restore failed", 1, true) then warnings = warnings + 1 end
+    end
+    return table.concat(CVAR_LOG, ","), CVAR, autoFlipDead, warnings, #TIMERS
+end
+for _, mode in ipairs({"auto", "manual"}) do
+    local log, cv, dead, warnings, timers = recoveryCase(mode == "manual", 1, false)
+    R[mode .. "Retry"] = log == "0,1,1" and cv == "1" and not dead and warnings == 0
+    log, cv, dead, warnings, timers = recoveryCase(mode == "manual", 2, false)
+    R[mode .. "Failed"] = log == "0,1,1" and cv == "0" and dead
+        and warnings == 1 and timers == 0
+    log, cv, dead, warnings = recoveryCase(mode == "manual", 1, true)
+    R[mode .. "Ignored"] = log == "0,1,1" and cv == "1" and not dead and warnings == 0
+    log, cv, dead, warnings = recoveryCase(mode == "manual", 2, true)
+    R[mode .. "StillOff"] = log == "0,1,1" and cv == "0" and dead and warnings == 1
+end
+ENABLE_FAILURES = 2
+RestoreDamageMeter()
+local warnings = 0
+for _, s in ipairs(MESSAGES) do
+    if s:find("restore failed", 1, true) then warnings = warnings + 1 end
+end
+R.warningOnce = warnings == 1
+ENABLE_FAILURES = 0
+CVAR_LOG = {}
+CVAR = "1"
+Details_iLvlDisplay_BlizzDMArmAutoFlip()
+TryAutoFlip()
+R.manualFailureStopsAuto = #CVAR_LOG == 0
+
 return R
 """
 
@@ -188,6 +250,15 @@ checks = [
     ("wirkungsloser Flip toetet das Feature fuer die Sitzung",
      R["deadAfter"] is True),
     ("und tot bleibt tot, auch nach neuem Kampf", R["deadStays"] == 0),
+    *[(mode + ": " + label, R[mode + key] is True)
+      for mode in ("auto", "manual")
+      for key, label in (("Retry", "Wiedereinschalten wird einmal wiederholt"),
+                         ("Failed", "zwei Wuerfe melden Fehler und sperren die Sitzung"),
+                         ("Ignored", "stiller Schreibfehler wird durch Ruecklesen erkannt"),
+                         ("StillOff", "bleibend ausgeschaltet wird gemeldet und gesperrt"))],
+    ("Recovery-Hinweis erscheint nur einmal pro Sitzung", R["warningOnce"] is True),
+    ("manueller Recovery-Fehler sperrt auch den automatischen Pfad",
+     R["manualFailureStopsAuto"] is True),
 ]
 
 print()
@@ -198,6 +269,15 @@ for n, ok in checks:
 
 print()
 controls = [
+    ("Recovery-Retry entfernt",
+     chunk.replace("for attempt = 1, 2 do", "for attempt = 1, 1 do"),
+     lambda r: r["autoRetry"] and r["manualRetry"]),
+    ("CVar-Rueckpruefung entfernt",
+     chunk.replace('ok and okRead and not isSecret(enabled) and enabled == "1"', 'ok'),
+     lambda r: r["autoStillOff"] and r["manualStillOff"]),
+    ("einmaligen Recovery-Hinweis entfernt",
+     chunk.replace('print("|cFFFF4040Details! iLvl Display:|r " .. ns.L["METER_RESTORE_FAILED"])', ''),
+     lambda r: r["warningOnce"]),
     ("Einmal-Riegel entfernt (zweiter Flip im selben Kampf)",
      chunk.replace("    autoFlipArmed = false\n", "", 1),
      lambda r: r["latchProbe"] == "0,1"),

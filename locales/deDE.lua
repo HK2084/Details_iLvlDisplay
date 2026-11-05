@@ -14,6 +14,7 @@ if GetLocale() ~= "deDE" then return end
 
 local addonName, ns = ...
 local L = ns.L
+L["METER_RESTORE_FAILED"]       = "Blizzards Schadensanzeige konnte nach zwei Versuchen nicht wieder eingeschaltet werden. Die automatische Aktualisierung ist f\195\188r diese Sitzung deaktiviert. Aktiviert die Schadensanzeige in den Einstellungen oder verwendet /reload."
 
 ---------------------------------------------------------------
 -- Window chrome
