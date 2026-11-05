@@ -388,6 +388,7 @@ end
 -- PLAYER_REGEN_ENABLED + delayed passes for stale FontStrings.
 ---------------------------------------------------------------
 local inCombat = false
+local autoFlipGeneration = 0
 -- Preferred over the triple below in every path. See SanitizeFontFlags for why
 -- the triple cannot be trusted on its own.
 local globalFontObject = nil   -- cached from a CLEAN frame: Blizzard's Font object
@@ -2192,7 +2193,11 @@ RegisterHandler("ADDON_RESTRICTION_STATE_CHANGED", function(rtype, rstate)
         -- row the direct path could answer is answered and the census counts
         -- only what is genuinely left over.
         if C_Timer and C_Timer.After and Details_iLvlDisplay_BlizzDMTryAutoFlip then
-            C_Timer.After(2.0, Details_iLvlDisplay_BlizzDMTryAutoFlip)
+            local generation = autoFlipGeneration
+            C_Timer.After(2.0, function()
+                if generation ~= autoFlipGeneration then return end
+                Details_iLvlDisplay_BlizzDMTryAutoFlip()
+            end)
         end
     end
 end)
@@ -2877,6 +2882,7 @@ end
 local autoFlipArmed = true    -- re-armed at combat start (StripAllTags)
 
 function Details_iLvlDisplay_BlizzDMArmAutoFlip()
+    autoFlipGeneration = autoFlipGeneration + 1
     autoFlipArmed = true
 end
 

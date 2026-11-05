@@ -29,9 +29,14 @@ recovery = re.search(r"^local autoFlipDead = false.*?^end$", SRC, re.M | re.S)
 manual = re.search(r"^function Details_iLvlDisplay_BlizzDMSecureTest\(mode, arg\).*?^end$",
                    SRC, re.M | re.S)
 restriction = re.search(r"^local function IsBounceRestricted\(\).*?^end$", SRC, re.M | re.S)
-if not recovery or not manual or not restriction:
-    sys.exit("Recovery, Restriction-Gate oder manueller Bounce nicht gefunden")
-BLOCK = restriction.group(0) + "\n" + recovery.group(0) + "\nlocal secureTestFlipDone = false\n" + manual.group(0) + "\n" + BLOCK
+generation = re.search(r"^local autoFlipGeneration = 0$", SRC, re.M)
+event = re.search(r'^RegisterHandler\("ADDON_RESTRICTION_STATE_CHANGED", function.*?^end\)',
+                  SRC, re.M | re.S)
+if not all((recovery, manual, restriction, generation, event)):
+    sys.exit("Recovery, Gate, Generation, Ereignis oder manueller Bounce nicht gefunden")
+BLOCK = "\n".join((generation.group(0), restriction.group(0), recovery.group(0),
+                    "local secureTestFlipDone = false", manual.group(0), BLOCK,
+                    event.group(0)))
 for needle, why in [
     ("autoFlipArmed = false", "der Einmal-Riegel"),
     ("autoFlipDead = true", "der Sitzungs-Kill-Switch"),
@@ -59,6 +64,10 @@ C_RestrictedActions = {IsAddOnRestrictionActive = function(t)
     return (t == 2 and KEYSTONE) or (t == 3 and PVP) or false
 end}
 Enum = {AddOnRestrictionType = {Combat = 0, ChallengeMode = 2, PvPMatch = 3}}
+Enum.AddOnRestrictionState = {Inactive = 0, Active = 1}
+local ON_RESTRICTION
+local function RegisterHandler(event, fn) ON_RESTRICTION = fn end
+local function StartPostCombatRefresh() end
 
 DB = {enabled = true, blizzDM = true, blizzAutoRefresh = true}
 local API = {GetDb = function() return DB end}
@@ -251,6 +260,21 @@ Details_iLvlDisplay_BlizzDMArmAutoFlip()
 TryAutoFlip()
 R.manualFailureStopsAuto = #CVAR_LOG == 0
 
+autoFlipDead = false
+reset({})
+ON_RESTRICTION(Enum.AddOnRestrictionType.Combat, Enum.AddOnRestrictionState.Inactive)
+local oldTimer = TIMERS[1]
+Details_iLvlDisplay_BlizzDMArmAutoFlip()
+ON_RESTRICTION(Enum.AddOnRestrictionType.Combat, Enum.AddOnRestrictionState.Inactive)
+local currentTimer = TIMERS[2]
+TIMERS = {}
+-- Auch wenn der neue kurze Kampf schon vorbei ist, bleibt der alte Timer tot.
+oldTimer()
+R.staleTimer = #CVAR_LOG == 0 and Details_iLvlDisplay_BlizzDMAutoFlipState().armed
+currentTimer()
+R.currentTimer = table.concat(CVAR_LOG, ",") == "0,1"
+    and not Details_iLvlDisplay_BlizzDMAutoFlipState().armed
+
 return R
 """
 
@@ -293,6 +317,10 @@ checks = [
     ("Recovery-Hinweis erscheint nur einmal pro Sitzung", R["warningOnce"] is True),
     ("manueller Recovery-Fehler sperrt auch den automatischen Pfad",
      R["manualFailureStopsAuto"] is True),
+    ("alter Zwei-Sekunden-Timer bleibt nach neuem Scharfstellen wirkungslos",
+     R["staleTimer"] is True),
+    ("Timer der aktuellen Generation fuehrt den Bounce aus",
+     R["currentTimer"] is True),
 ]
 
 print()
@@ -303,6 +331,12 @@ for n, ok in checks:
 
 print()
 controls = [
+    ("Timer-Generationspruefung entfernt",
+     chunk.replace("if generation ~= autoFlipGeneration then return end", ""),
+     lambda r: r["staleTimer"]),
+    ("Generation beim Scharfstellen nicht erhoeht",
+     chunk.replace("    autoFlipGeneration = autoFlipGeneration + 1\n", ""),
+     lambda r: r["staleTimer"]),
     ("Recovery-Retry entfernt",
      chunk.replace("for attempt = 1, 2 do", "for attempt = 1, 1 do"),
      lambda r: r["autoRetry"] and r["manualRetry"]),
