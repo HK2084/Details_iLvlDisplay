@@ -1,4 +1,4 @@
-## Interface: 120001, 120005, 120007, 120100, 120105
+## Interface: 120001, 120005, 120007, 120100, 120105, 120107, 120200
 ## Title: Details! Item Level Display
 ## Notes: Shows item level and tier set bonus on Details!, ElvUI, Grid2, Danders Frames, and Blizzard's built-in damage meter. Auto-detects what's installed, each surface independently toggleable.
 ## Notes-deDE: Zeigt Gegenstandsstufe und 2P/4P Set-Bonus auf Details!, ElvUI, Grid2, Danders Frames und Blizzards eingebauter Schadensanzeige. Erkennt automatisch, was du installiert hast — jede Oberfläche einzeln umschaltbar.
