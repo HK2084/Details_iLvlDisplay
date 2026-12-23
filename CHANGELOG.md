@@ -1,9 +1,17 @@
 # Changelog
 
-## v1.6.1
+## v1.6.2
 
-### New
+### Fixed
 
-*   **The colour scale has been rebuilt around the season's actual upgrade ranks.** Gold had stopped meaning anything: measured against 184 real players in week 6, it held **58.7 %** of everyone — in a five-player group, three were gold or better. The cause was a wrong assumption rather than a generous number. Gold sat at the item level a +10 key pays out and called itself "beyond mythic+", but a fully upgraded Hero set is three levels higher than that and comes out of mythic+ alone. Every boundary now sits on a real upgrade rank, read from equipped gear rather than guessed, and gold means what it always claimed to: the first rank above a complete Hero set. No band holds more than a quarter of the field, and a new heirloom-cyan band sits above gold for mythic raid gear. The bands still hang off Blizzard's reward curve, so they keep moving with the season on their own.
+*   **Ready for patch 12.1.7.** Blizzard's damage meter now hides spec icons in restricted content. The addon checks them before using them, so nothing errors and player names are no longer shortened on the basis of an icon it cannot read.
+*   **No more tag on the wrong player in Blizzard's damage meter.** When a window's type is unknown, or a hidden spec icon means the addon cannot prove which row belongs to whom, that row now stays untagged instead of being matched by position.
+*   **The auto-refresh no longer leaves Blizzard's damage meter switched off.** If turning the meter back on fails, the addon tries again, then stops the auto-refresh for the session and tells you in chat.
+*   **The auto-refresh stays out of PvP matches**, as it already did in active keystones.
+*   **A refresh left over from the previous fight is discarded** when the next fight starts.
 
-*   **The bottom of the scale is usable again.** Grey sat twenty levels below the season floor and caught nobody — the lowest item level seen in a whole season's cache was still well above it. It now sits five below the floor, so grey and green each carry a real share of undergeared players instead of one being permanently empty.
+### Changed
+
+*   Less work per update in the Details! hook, which runs many times per second in a raid.
+*   `/dilvl debug` shows how often the auto-refresh ran and whether it has been switched off for the session.
+*   Interface versions for 12.1.7 and the 12.2.0 PTR.
