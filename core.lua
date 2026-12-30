@@ -442,6 +442,7 @@ end
 -- Same rule as the Blizzard-meter identity fix: rather no number than a number
 -- we cannot attribute.
 local shortNameOwner = {}     -- short -> GUID of the player that owns it
+local shortNameOwnerLive = {} -- short -> true when that owner claimed it while on screen
 local shortNameAmbiguous = {} -- short -> true once two different players claimed it
 
 -- Ownership is keyed by GUID, NOT by the name string. The same player reaches
@@ -462,19 +463,37 @@ local shortNameAmbiguous = {} -- short -> true once two different players claime
 -- in no group and on no bar, would strike the tag off the "Torvi" standing next
 -- to you, and every later rebuild would reproduce it. Those claimants may still
 -- FILL an unclaimed short form; they just may not take one away.
+--
+-- The reverse holds too: an owner that only filled the short form from the
+-- cache is not on screen either, so an on-screen claimant TAKES IT OVER instead
+-- of declaring it ambiguous. Without this, pairs() order decided it: a cached
+-- "Torvi-Draenor" filled "Torvi" first, then the on-screen "Torvi" (your own
+-- character included) struck the short form off for both, and nobody was tagged.
+-- Why: dev-docs/CODE_NOTES.md#shortname-takeover
 local function ClaimShortName(short, guid, mayInvalidate)
     if shortNameAmbiguous[short] then return false end
     if not guid then return shortNameOwner[short] ~= nil end
     local owner = shortNameOwner[short]
     if owner == nil then
         shortNameOwner[short] = guid
+        shortNameOwnerLive[short] = mayInvalidate or nil
         return true
     end
-    if owner == guid then return true end
+    if owner == guid then
+        if mayInvalidate then shortNameOwnerLive[short] = true end
+        return true
+    end
     if not mayInvalidate then
         -- Someone else owns it and we are not on screen: leave their entry
         -- alone and keep only our exact "Name-Realm" key.
         return false
+    end
+    if not shortNameOwnerLive[short] then
+        -- The owner is off screen and we are on it: the short form is ours.
+        -- The caller overwrites the stale value right after this returns.
+        shortNameOwner[short] = guid
+        shortNameOwnerLive[short] = true
+        return true
     end
     -- A second, genuinely different player that IS on screen: drop what is
     -- there, refuse from now on.
@@ -526,6 +545,7 @@ local function RebuildNameIlvlMap()
     -- make an ambiguity from an old group permanent: the short name would stay
     -- blocked even after the second claimant is long gone.
     wipe(shortNameOwner)
+    wipe(shortNameOwnerLive)
     wipe(shortNameAmbiguous)
     if not Details then return end
 

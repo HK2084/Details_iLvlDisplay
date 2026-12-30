@@ -368,6 +368,38 @@ neu. Es hört nur auf, die Antwort wegzuwerfen, wenn es keine bessere gibt. Was
 wir gemessen haben, ist zuschreibbar; nichts zu zeigen, während das Meter daneben
 die Zahl zeigt, ist einfach inkonsistent.
 
+### ClaimShortName — wer nicht auf dem Schirm ist, verliert den Kurznamen {#shortname-takeover}
+
+Details!-Balken zeigen nur den Kurznamen. Deshalb wird jeder Kurzname einem
+Besitzer zugeordnet, und zwei verschiedene Spieler auf dem Schirm machen ihn
+mehrdeutig: dann kein Tag, lieber keine Zahl als eine falsche.
+
+`mayInvalidate` regelte bisher nur eine Richtung: Ein Cache-Eintrag (bis zu
+sieben Tage alt, in keiner Gruppe, auf keinem Balken) darf einen freien
+Kurznamen füllen, aber keinem Spieler auf dem Schirm wegnehmen. Die
+Gegenrichtung fehlte. `RebuildNameIlvlMap` geht den Cache per `pairs()` durch
+und den eigenen Charakter erst danach. Kam ein fremder „Aernath-AndererRealm"
+aus dem Cache zuerst, besaß er „Aernath", und der eigene Charakter, der auf dem
+Schirm steht, erklärte den Namen beim Beanspruchen für mehrdeutig. Ergebnis:
+kein Tag für den eigenen Charakter, und auch nicht nach Reset, `/reload` oder
+Relog, weil der Cache-Eintrag sieben Tage hält. „Manchmal" deshalb, weil die
+`pairs()`-Reihenfolge zufällig ist.
+
+Gemeldet am 28.12.2026 auf CurseForge. Im Debug-Report stand
+`Ambiguous short names (no tag on Details! bars): 1 — Aernath`, dazu
+`Group: party (0 members)`, also allein unterwegs, ohne zweiten Aernath auf
+dem Schirm. Derselbe Fehler trifft jeden Spieler auf einem Details!-Balken,
+dessen Kurzname vorher von einem Cache-Eintrag gefüllt wurde.
+
+Die Regel jetzt: `shortNameOwnerLive` merkt sich, ob der Besitzer auf dem
+Schirm beansprucht hat. Ein Besitzer, der nur aus dem Cache gefüllt hat, wird
+von einem Spieler auf dem Schirm abgelöst. Der Aufrufer überschreibt den alten
+Wert direkt danach, für iLvl und Set-Bonus. Mehrdeutig wird ein Kurzname nur
+noch, wenn zwei verschiedene Spieler auf dem Schirm ihn beanspruchen. Die
+Zuordnung bleibt beweisbar: Der Cache-Spieler steht auf keinem Balken, also
+kann der Kurzname auf dem Balken nur den Spieler auf dem Schirm meinen. Test:
+`tools/test-shortname-claim.py`.
+
 ### Niemals `actor.displayName` {#displayname}
 
 Details! führt die beiden Felder ausdrücklich getrennt:
